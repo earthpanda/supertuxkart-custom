@@ -12,6 +12,7 @@ buildscript
         // https://developer.android.com/studio/build/shrink-code#android_gradle_plugin_version_41_or_later
         // 7.0.0 to fix https://stackoverflow.com/questions/68387270/android-studio-error-installed-build-tools-revision-31-0-0-is-corrupted
         classpath 'com.android.tools.build:gradle:8.7.3'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21'
     }
 }
 
@@ -64,6 +65,10 @@ android
                 {
                     abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
                 }
+                else if (project.getProperty('compile_arch') == 'arm')
+                {
+                    abiFilters 'armeabi-v7a', 'arm64-v8a'
+                }
                 else
                 {
                     abiFilters project.getProperty('compile_arch')
@@ -82,10 +87,10 @@ android
     {
         release
         {
-            storeFile file(keystore)
-            storePassword storepass
-            keyAlias alias
-            keyPassword storepass
+            storeFile file(System.getenv('STK_KEYSTORE') ?: keystore)
+            storePassword System.getenv('STK_STOREPASS') ?: storepass
+            keyAlias System.getenv('STK_ALIAS') ?: alias
+            keyPassword System.getenv('STK_KEYPASS') ?: (System.getenv('STK_STOREPASS') ?: storepass)
         }
     }
 
@@ -93,6 +98,7 @@ android
     {
         debug
         {
+            signingConfig signingConfigs.release
             debuggable true
             jniDebuggable true
             minifyEnabled false
@@ -113,6 +119,10 @@ android
                 {
                     abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
                 }
+                else if (project.getProperty('compile_arch') == 'arm')
+                {
+                    abiFilters 'armeabi-v7a', 'arm64-v8a'
+                }
                 else
                 {
                     abiFilters project.getProperty('compile_arch')
@@ -122,6 +132,8 @@ android
 
         release
         {
+            minifyEnabled false
+            shrinkResources false
             externalNativeBuild
             {
                 ndkBuild
@@ -137,6 +149,10 @@ android
                 {
                     abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
                 }
+                else if (project.getProperty('compile_arch') == 'arm')
+                {
+                    abiFilters 'armeabi-v7a', 'arm64-v8a'
+                }
                 else
                 {
                     abiFilters project.getProperty('compile_arch')
@@ -150,9 +166,10 @@ android
         main
         {
             manifest.srcFile 'AndroidManifest.xml'
-            res.srcDirs = ['res']
-            assets.srcDirs = ['assets']
+            res.srcDirs = ['res', 'home-res']
+            assets.srcDirs = ['assets', 'home-assets']
             if (project.getProperty('compile_arch') == 'all' ||
+                project.getProperty('compile_arch') == 'arm' ||
                 project.getProperty('compile_arch') == 'arm64-v8a')
             {
                 jniLibs.srcDirs = ['mesa']
@@ -164,4 +181,5 @@ android
 dependencies
 {
     implementation 'org.minidns:minidns-hla:0.3.3'
+    implementation project(':app-updater')
 }

@@ -1,5 +1,6 @@
-#!/bin/sh
+#!/bin/bash
 # Tested with NDK 28.1.13356709
+set -e
 
 export DIRNAME=$(realpath "$(dirname "$0")")
 
@@ -25,7 +26,7 @@ check_error()
 {
     if [ $? -gt 0 ]; then
         echo "Error ocurred."
-        exit
+        exit 1
     fi
 }
 
@@ -239,6 +240,7 @@ build_deps()
                 -DCURL_USE_MBEDTLS=ON -DUSE_ZLIB=ON -DCURL_USE_OPENSSL=OFF    \
                 -DCURL_USE_LIBSSH=OFF -DCURL_USE_LIBSSH2=OFF                  \
                 -DCURL_USE_GSSAPI=OFF -DUSE_NGHTTP2=OFF -DUSE_QUICHE=OFF      \
+                -DCURL_USE_LIBPSL=OFF -DCURL_DISABLE_COOKIES=ON                \
                 -DHTTP_ONLY=ON -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none      \
                 -DENABLE_THREADED_RESOLVER=ON -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
         make -j $(($(nproc) + 1))
@@ -253,8 +255,13 @@ build_deps()
         cp -a -f "$DIRNAME/../lib/libjpeg/"* "$DIRNAME/deps-$ARCH_OPTION/libjpeg"
 
         cd "$DIRNAME/deps-$ARCH_OPTION/libjpeg"
+        JPEG_C_FLAGS="-fpic -O3 -g"
+        if [ "$ARCH_OPTION" = "armeabi-v7a" ]; then
+            # Android's ARM headers expose the NEON capability as HWCAP_NEON.
+            JPEG_C_FLAGS="$JPEG_C_FLAGS -include asm/hwcap.h -DHWCAP_ARM_NEON=HWCAP_NEON"
+        fi
         cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
-                -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="-fpic -O3 -g" &&
+                -DHOST=$HOST -DARCH=$ARCH -DCMAKE_C_FLAGS="$JPEG_C_FLAGS" &&
         make -j $(($(nproc) + 1))
         check_error
         touch "$DIRNAME/deps-$ARCH_OPTION/libjpeg.stamp"
@@ -295,6 +302,10 @@ build_deps()
         echo "Compiling $ARCH_OPTION shaderc"
         mkdir -p "$DIRNAME/deps-$ARCH_OPTION/shaderc"
         cp -a -f "$DIRNAME/../lib/shaderc/"* "$DIRNAME/deps-$ARCH_OPTION/shaderc"
+        # shaderc assigns a generator expression to a configure-time option.
+        # This build only links the libraries and does not install glslang.
+        sed -i 's/set(GLSLANG_ENABLE_INSTALL .*)/set(GLSLANG_ENABLE_INSTALL OFF)/' \
+            "$DIRNAME/deps-$ARCH_OPTION/shaderc/third_party/CMakeLists.txt"
 
         cd "$DIRNAME/deps-$ARCH_OPTION/shaderc"
         
@@ -353,7 +364,8 @@ build_deps()
         sed -i 's|${ASTCENC_TARGET}-static|astcenc|g' Source/cmake_core.cmake
         if [ "$ARCH_OPTION" = "armeabi-v7a" ]; then
             cmake . -DCMAKE_TOOLCHAIN_FILE=../../../cmake/Toolchain-android.cmake \
-                    -DHOST=$HOST -DARCH=$ARCH -DSTK_ARM_NEON=ON                   \
+                    -DHOST=$HOST -DARCH=$ARCH -DASTCENC_ISA_NONE=ON               \
+                    -DASTCENC_ISA_NATIVE=OFF                                      \
                     -DCMAKE_C_FLAGS="-fpic -O3 -g -mfpu=neon"                     \
                     -DCMAKE_CXX_FLAGS="-fpic -O3 -g -mfpu=neon"                   \
                     -DASTCENC_INVARIANCE=OFF -DASTCENC_CLI=OFF
@@ -382,7 +394,7 @@ build_deps()
             echo "Compiling $ARCH_OPTION libadrenotools"
             mkdir -p "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
             mkdir -p "$DIRNAME/mesa/arm64-v8a"
-            git clone "$DIRNAME/../lib/libadrenotools" "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
+            git clone "${STK_ADRENO_SOURCE:-$DIRNAME/../lib/libadrenotools}" "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
 
             cd "$DIRNAME/deps-$ARCH_OPTION/libadrenotools"
             git submodule update --init
@@ -455,7 +467,10 @@ EOF
     fi
 }
 
-if [ -z "$COMPILE_ARCH" ] || [ "$COMPILE_ARCH" = "all" ]; then
+if [ -z "$COMPILE_ARCH" ] || [ "$COMPILE_ARCH" = "arm" ]; then
+    build_deps armv7
+    build_deps aarch64
+elif [ "$COMPILE_ARCH" = "all" ]; then
     build_deps armv7
     build_deps aarch64
     build_deps x86

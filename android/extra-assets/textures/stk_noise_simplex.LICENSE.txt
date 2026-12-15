@@ -1,0 +1,5 @@
+stk_noise_simplex.png
+Copyright: sbilliet
+License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+Source: https://svn.code.sf.net/p/supertuxkart/code/stk-assets/textures/stk_noise_simplex.png
+Source revision: 18627

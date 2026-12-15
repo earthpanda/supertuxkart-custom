@@ -26,6 +26,13 @@
 #include "audio/sfx_manager.hpp"
 #include "config/player_manager.hpp"
 #include "config/user_config.hpp"
+#ifdef ANDROID
+#include "challenges/story_mode_timer.hpp"
+#include "modes/overworld.hpp"
+#include "modes/cutscene_world.hpp"
+#include "modes/demo_world.hpp"
+#include "states_screens/dialogs/message_dialog.hpp"
+#endif
 #include "graphics/central_settings.hpp"
 #include "graphics/irr_driver.hpp"
 #include "graphics/material_manager.hpp"
@@ -63,6 +70,14 @@
 
 #include <IrrlichtDevice.h>
 
+#ifdef ANDROID
+#include <SDL_system.h>
+#include <jni.h>
+#include <atomic>
+extern std::atomic<bool> g_android_race_input;
+extern std::atomic<bool> g_android_main_ready;
+#endif
+
 #ifndef WIN32
 #include <unistd.h>
 #endif
@@ -84,6 +99,89 @@ extern "C" {
 #endif
 
 MainLoop* main_loop = 0;
+
+#ifdef ANDROID
+static void openPendingShortcut()
+{
+    static bool main_menu_seen = false;
+    static auto next_poll = std::chrono::steady_clock::now();
+    MainMenuScreen* main_menu = MainMenuScreen::getInstance();
+    if (GUIEngine::getCurrentScreen() == main_menu)
+    {
+        main_menu_seen = true;
+        g_android_main_ready.store(true, std::memory_order_relaxed);
+    }
+    if (!main_menu_seen || !PlayerManager::getCurrentPlayer()) return;
+    auto now = std::chrono::steady_clock::now();
+    if (now < next_poll) return;
+    next_poll = now + std::chrono::milliseconds(200);
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID method = cls ? env->GetMethodID(cls, "takeHomeShortcut", "()Ljava/lang/String;") : NULL;
+    jstring value = method ? static_cast<jstring>(env->CallObjectMethod(activity, method)) : NULL;
+    std::string action;
+    if (value && !env->ExceptionCheck())
+    {
+        const char* chars = env->GetStringUTFChars(value, NULL);
+        if (chars)
+        {
+            action = chars;
+            env->ReleaseStringUTFChars(value, chars);
+        }
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (value) env->DeleteLocalRef(value);
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    if (action.empty()) return;
+    if (GUIEngine::ScreenKeyboard::isActive()) GUIEngine::ScreenKeyboard::dismiss();
+    if (GUIEngine::ModalDialog::isADialogActive()) GUIEngine::ModalDialog::dismiss();
+    if (World::getWorld())
+    {
+        const bool was_overworld = dynamic_cast<OverWorld*>(World::getWorld()) != NULL;
+        if (STKHost::existHost()) STKHost::get()->shutdown();
+        RaceManager::get()->exitRace();
+        RaceManager::get()->setAIKartOverride("");
+        if (RaceManager::get()->isBenchmarking())
+            RaceManager::get()->setBenchmarking(false);
+        if (NetworkConfig::get()->isNetworking())
+            NetworkConfig::get()->unsetNetworking();
+        if (was_overworld && story_mode_timer)
+            story_mode_timer->pauseTimer(false);
+        // Finishing a grand prix can create a result world during exit.
+        if (World::getWorld()) RaceManager::get()->exitRace();
+    }
+    if (StateManager::get()->getGameState() != GUIEngine::MENU ||
+        GUIEngine::getCurrentScreen() != main_menu)
+        StateManager::get()->resetAndGoToScreen(main_menu);
+    main_menu->openShortcut(action);
+}
+
+static void showRemoteRaceTip()
+{
+    World* world = World::getWorld();
+    if (!world || dynamic_cast<DemoWorld*>(world) || dynamic_cast<CutsceneWorld*>(world) ||
+        dynamic_cast<OverWorld*>(world) || !world->isStartPhase() ||
+        StateManager::get()->getGameState() != GUIEngine::GAME ||
+        !RaceManager::get()->getNumPlayers() || GUIEngine::ModalDialog::isADialogActive())
+        return;
+    if (!world->takeRemoteTipPending()) return;
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID method = cls ? env->GetMethodID(cls, "isRemoteInputActive", "()Z") : NULL;
+    bool remote = method && env->CallBooleanMethod(activity, method);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    if (remote)
+        new MessageDialog(StringUtils::utf8ToWide(
+            "比赛开始后，按一次上键开启自动加速。\n左右转向，下键刹车。\n撞停后请再次按上键。"));
+}
+#endif
 
 #ifdef WIN32
 LRESULT CALLBACK separateProcessProc(_In_ HWND hwnd, _In_ UINT uMsg,
@@ -576,7 +674,21 @@ void MainLoop::run()
 
                 PROFILER_PUSH_CPU_MARKER("Input/GUI", 0x7F, 0x00, 0x00);
                 input_manager->update(frame_duration);
+#ifdef ANDROID
+                openPendingShortcut();
+                showRemoteRaceTip();
+#endif
                 GUIEngine::update(frame_duration);
+#ifdef ANDROID
+                World* input_world = World::getWorld();
+                const bool race_input = input_world &&
+                    StateManager::get()->getGameState() == GUIEngine::GAME &&
+                    !dynamic_cast<CutsceneWorld*>(input_world) &&
+                    !dynamic_cast<DemoWorld*>(input_world) &&
+                    !GUIEngine::ModalDialog::isADialogActive() &&
+                    !GUIEngine::ScreenKeyboard::isActive();
+                g_android_race_input.store(race_input, std::memory_order_relaxed);
+#endif
                 PROFILER_POP_CPU_MARKER();
                 if (!m_download_assets)
                 {

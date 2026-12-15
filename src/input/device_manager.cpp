@@ -36,6 +36,7 @@
 #include "utils/translation.hpp"
 
 #include <IrrlichtDevice.h>
+#include <SKeyMap.h>
 
 #define INPUT_MODE_DEBUG 0
 
@@ -399,6 +400,32 @@ bool DeviceManager::translateInput( Input::InputType type,
     // If the input event matches a bind on an input device, get a pointer to the device
     switch (type)
     {
+#ifdef ANDROID
+        case Input::IT_REMOTE_FIRE:
+        case Input::IT_REMOTE_ACCEL:
+        {
+            if (type == Input::IT_REMOTE_ACCEL && device_id == -1 && mode == InputManager::INGAME)
+            {
+                device = mapKeyboardInput(IRR_KEY_UP, mode, player, action);
+                if (device) *action = PA_ACCEL;
+                break;
+            }
+            GamePadDevice* pad = getGamePadFromIrrID(device_id);
+            if (mode == InputManager::INGAME && pad && pad->getConfiguration()->isEnabled())
+            {
+                device = pad;
+                if (m_single_player != NULL)
+                {
+                    *player = m_single_player;
+                    if (pad->getPlayer() != m_single_player) pad->setPlayer(m_single_player);
+                }
+                else
+                    *player = m_assign_mode == NO_ASSIGN ? NULL : pad->getPlayer();
+                *action = type == Input::IT_REMOTE_FIRE ? PA_FIRE : PA_ACCEL;
+            }
+            break;
+        }
+#endif
         case Input::IT_KEYBOARD:
             device = mapKeyboardInput(button_id, mode, player, action);
             // If the action is not recognised, check if it's a fire key

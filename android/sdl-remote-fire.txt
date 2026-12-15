@@ -1,0 +1,27 @@
+--- a/src/joystick/android/SDL_sysjoystick.c
++++ b/src/joystick/android/SDL_sysjoystick.c
+@@ -204 +204 @@
+-static void STK_JoystickScanCode(int instance_id, Uint8 state, int scancode)
++static void STK_JoystickScanCode(int instance_id, Uint8 state, int scancode, int remote_kind)
+@@ -212 +212 @@
+-    event.jbutton.button = scancode + 32;
++    event.jbutton.button = remote_kind ? 256 - remote_kind : scancode + 32;
+@@ -213,0 +214,2 @@
++    event.jbutton.padding1 = remote_kind ? 0xA7 : 0;
++    event.jbutton.padding2 = 0;
+@@ -224,0 +227,9 @@
++
++    if (keycode == -17002)
++    {
++        if (repeat_count == 0)
++            STK_JoystickScanCode(item && item->joystick ? item->joystick->instance_id : -1,
++                                 SDL_PRESSED, 0, 2);
++        SDL_UnlockJoysticks();
++        return 0;
++    }
+@@ -232 +243 @@
+-            STK_JoystickScanCode(item->joystick->instance_id, SDL_PRESSED, scan_code);
++            STK_JoystickScanCode(item->joystick->instance_id, SDL_PRESSED, scan_code, keycode == -17001);
+@@ -262 +273 @@
+-            STK_JoystickScanCode(item->joystick->instance_id, SDL_RELEASED, scan_code);
++            STK_JoystickScanCode(item->joystick->instance_id, SDL_RELEASED, scan_code, keycode == -17001);

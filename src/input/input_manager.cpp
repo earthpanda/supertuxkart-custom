@@ -37,6 +37,9 @@
 #include "input/wiimote_manager.hpp"
 #include "karts/abstract_kart.hpp"
 #include "karts/controller/controller.hpp"
+#ifdef ANDROID
+#include "karts/controller/local_player_controller.hpp"
+#endif
 #include "modes/demo_world.hpp"
 #include "modes/world.hpp"
 #include "network/network_config.hpp"
@@ -216,6 +219,17 @@ void InputManager::handleJoystick(SDL_Event& event)
         case SDL_JOYBUTTONUP:
         case SDL_JOYBUTTONDOWN:
         {
+#ifdef ANDROID
+            if ((event.jbutton.button == 255 || event.jbutton.button == 254) &&
+                event.jbutton.padding1 == 0xA7)
+            {
+                dispatchInput(event.jbutton.button == 255 ? Input::IT_REMOTE_FIRE : Input::IT_REMOTE_ACCEL,
+                    event.jbutton.which, 0,
+                    Input::AD_POSITIVE,
+                    event.jbutton.state == SDL_PRESSED ? Input::MAX_VALUE : 0);
+                break;
+            }
+#endif
             auto& controller = m_sdl_controller.at(event.jbutton.which);
             if (controller->handleButton(event) &&
                 !UserConfigParams::m_gamepad_visualisation)
@@ -571,6 +585,8 @@ void InputManager::inputSensing(Input::InputType type, int deviceID,
         case Input::IT_NONE:
         case Input::IT_MOUSEMOTION:
         case Input::IT_MOUSEBUTTON:
+        case Input::IT_REMOTE_FIRE:
+        case Input::IT_REMOTE_ACCEL:
             // uninteresting (but we keep them here to explicitely state we do
             // nothing with them, and thus to fix warnings)
             break;
@@ -852,6 +868,14 @@ void InputManager::dispatchInput(Input::InputType type, int deviceID,
             }
 
             Controller* controller = pk->getController();
+#ifdef ANDROID
+            if (type == Input::IT_REMOTE_ACCEL)
+            {
+                LocalPlayerController* local = dynamic_cast<LocalPlayerController*>(controller);
+                if (local && value) local->enableRemoteAutoAcceleration();
+                return;
+            }
+#endif
             if (controller != NULL) controller->action(action, abs(value));
 #ifdef MOBILE_STK
             if (type == Input::IT_STICKBUTTON || type == Input::IT_STICKMOTION)

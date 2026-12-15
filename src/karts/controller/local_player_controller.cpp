@@ -136,6 +136,12 @@ void LocalPlayerController::initParticleEmitter()
 void LocalPlayerController::reset()
 {
     PlayerController::reset();
+#ifdef ANDROID
+    m_remote_auto_accel = false;
+    m_remote_has_moved = false;
+    m_remote_braking = false;
+    m_remote_stopped_ticks = 0;
+#endif
     m_last_crash = 0;
     m_sound_schedule = false;
     m_has_started = false;
@@ -149,6 +155,9 @@ void LocalPlayerController::reset()
 void LocalPlayerController::resetInputState()
 {
     PlayerController::resetInputState();
+#ifdef ANDROID
+    m_remote_braking = false;
+#endif
     m_sound_schedule = false;
 }   // resetInputState
 
@@ -172,6 +181,10 @@ void LocalPlayerController::resetInputState()
 bool LocalPlayerController::action(PlayerAction action, int value,
                                    bool dry_run)
 {
+#ifdef ANDROID
+    if (!dry_run && m_remote_auto_accel && action == PA_BRAKE)
+        m_remote_braking = value > Input::MAX_VALUE / 2;
+#endif
     // Pause race doesn't need to be sent to server
     if (action == PA_PAUSE_RACE)
     {
@@ -220,6 +233,17 @@ bool LocalPlayerController::action(PlayerAction action, int value,
     return PlayerController::action(action, value, /*dry_run*/false);
 }   // action
 
+#ifdef ANDROID
+void LocalPlayerController::enableRemoteAutoAcceleration()
+{
+    m_remote_auto_accel = true;
+    m_remote_has_moved = false;
+    m_remote_braking = false;
+    m_remote_stopped_ticks = 0;
+    action(PA_ACCEL, Input::MAX_VALUE);
+}
+#endif
+
 //-----------------------------------------------------------------------------
 /** Handles steering for a player kart.
  */
@@ -247,6 +271,31 @@ void LocalPlayerController::steer(int ticks, int steer_val)
  */
 void LocalPlayerController::update(int ticks)
 {
+#ifdef ANDROID
+    if (m_remote_auto_accel && World::getWorld() && !World::getWorld()->isStartPhase())
+    {
+        if (std::abs(m_kart->getSpeed()) > 0.2f)
+        {
+            m_remote_has_moved = true;
+            m_remote_stopped_ticks = 0;
+        }
+        else if (m_remote_has_moved)
+        {
+            m_remote_stopped_ticks += ticks;
+            if (m_remote_stopped_ticks >= stk_config->time2Ticks(0.5f))
+            {
+                m_remote_auto_accel = false;
+                action(PA_ACCEL, 0);
+            }
+        }
+        if (m_remote_auto_accel && !m_remote_braking)
+        {
+            const int throttle = m_steer_val_l || m_steer_val_r
+                ? Input::MAX_VALUE * 85 / 100 : Input::MAX_VALUE;
+            action(PA_ACCEL, throttle);
+        }
+    }
+#endif
     if (UserConfigParams::m_gamepad_debug)
     {
         // Print a dividing line so that it's easier to see which events
@@ -509,12 +558,18 @@ void LocalPlayerController::rumble(float strength_low, float strength_high, uint
 }
 
 void LocalPlayerController::crashed(const AbstractKart* k) {
+#ifdef ANDROID
+    if (m_remote_auto_accel) m_remote_has_moved = true;
+#endif
     doCrashHaptics();
 
     PlayerController::crashed(k);
 }
 
 void LocalPlayerController::crashed(const Material *m) {
+#ifdef ANDROID
+    if (m_remote_auto_accel) m_remote_has_moved = true;
+#endif
     doCrashHaptics();
 
     PlayerController::crashed(m);

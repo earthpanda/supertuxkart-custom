@@ -1,0 +1,2 @@
+rootProject.name = 'SuperTuxKart'
+include ':app-updater'

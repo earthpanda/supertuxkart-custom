@@ -21,6 +21,10 @@
                   android:preferMinimalPostProcessing="true"
                   android:exported="true">
 
+            <meta-data android:name="com.gentv.tv.home.PROTOCOL_MAJOR" android:value="1" />
+            <meta-data android:name="com.gentv.tv.home.CONTENT_SERVICE" android:value="org.supertuxkart.home.HomeContentService" />
+            <meta-data android:name="com.gentv.tv.home.DEFAULT_GRID" android:resource="@xml/home_grid" />
+
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -31,6 +35,11 @@
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
         </activity>
+        <service android:name="org.supertuxkart.home.HomeContentService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.gentv.tv.home.BIND_CONTENT" />
+            </intent-filter>
+        </service>
     </application>
 
     <uses-feature android:glEsVersion="0x00020000" />

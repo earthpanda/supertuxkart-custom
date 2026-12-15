@@ -59,7 +59,9 @@ struct Input
         IT_STICKBUTTON,
         //IT_STICKHAT,
         IT_MOUSEMOTION,
-        IT_MOUSEBUTTON
+        IT_MOUSEBUTTON,
+        IT_REMOTE_FIRE,
+        IT_REMOTE_ACCEL
     };
     static const int IT_LAST = IT_MOUSEBUTTON;
 

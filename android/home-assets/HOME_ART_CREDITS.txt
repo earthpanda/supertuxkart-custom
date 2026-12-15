@@ -1,0 +1,16 @@
+Home card artwork incorporates these original SuperTuxKart icons:
+
+race: data/gui/icons/menu_race.png
+story: data/gui/icons/menu_story.png
+multi: data/gui/icons/menu_multi.png
+scores: data/gui/icons/cup_gold.png
+editor: data/gui/icons/gpeditor.png
+help: data/gui/icons/main_help.png
+general: data/gui/icons/options_general.png
+audio: data/gui/icons/options_audio.png
+input: data/gui/icons/options_input.png
+
+The icons were resized and placed over newly created color backgrounds.
+Copyright holders, sources and applicable Creative Commons licenses are listed
+in data/gui/icons/licenses.txt. That file and its associated license terms must
+accompany redistribution of these adapted images.

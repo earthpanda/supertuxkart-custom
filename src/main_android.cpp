@@ -27,7 +27,10 @@
 #include "SDL_stdinc.h"
 #include "SDL_system.h"
 #include <jni.h>
+#include <atomic>
 std::string g_android_main_user_agent;
+std::atomic<bool> g_android_race_input(false);
+std::atomic<bool> g_android_main_ready(false);
 
 extern int android_main(int argc, char *argv[]);
 
@@ -35,6 +38,14 @@ extern "C" JNIEXPORT void JNICALL debugMsg(JNIEnv* env, jclass cls, jstring msg)
 extern "C" JNIEXPORT void JNICALL handlePadding(JNIEnv* env, jclass cls, jboolean val);
 extern "C" JNIEXPORT void JNICALL addDNSSrvRecords(JNIEnv* env, jclass cls, jstring name, jint weight);
 extern "C" JNIEXPORT void JNICALL pauseRenderingJNI(JNIEnv* env, jclass cls);
+extern "C" JNIEXPORT jboolean JNICALL isRaceInputActive(JNIEnv*, jclass)
+{
+    return g_android_race_input.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
+extern "C" JNIEXPORT jboolean JNICALL isGameReady(JNIEnv*, jclass)
+{
+    return g_android_main_ready.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
+}
 
 extern "C" JNIEXPORT void JNICALL editText2STKEditbox(JNIEnv* env, jclass cls, jint widget_id, jstring text, jint start, jint end, jint composing_start, jint composing_end);
 extern "C" JNIEXPORT void JNICALL handleActionNext(JNIEnv* env, jclass cls, jint widget_id);
@@ -46,12 +57,15 @@ extern "C" JNIEXPORT void JNICALL handleLeftRight(JNIEnv* env, jclass cls, jbool
 
 void registering_natives()
 {
+    g_android_main_ready.store(false, std::memory_order_relaxed);
     JNINativeMethod stkactivity_tab[] =
     {
         { "debugMsg",           "(Ljava/lang/String;)V", (void*)&debugMsg },
         { "handlePadding",      "(Z)V", (void*)&handlePadding },
         { "addDNSSrvRecords",   "(Ljava/lang/String;I)V", (void*)&addDNSSrvRecords },
-        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI }
+        { "pauseRenderingJNI",   "()V", (void*)&pauseRenderingJNI },
+        { "isRaceInputActive", "()Z", (void*)&isRaceInputActive },
+        { "isGameReady", "()Z", (void*)&isGameReady }
     };
     JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
     assert(env);

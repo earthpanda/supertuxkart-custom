@@ -54,6 +54,10 @@
 #include "states_screens/online/online_profile_servers.hpp"
 #include "states_screens/online/online_screen.hpp"
 #include "states_screens/options/options_screen_general.hpp"
+#ifdef ANDROID
+#include "states_screens/options/options_screen_audio.hpp"
+#include "states_screens/options/options_screen_input.hpp"
+#endif
 #include "states_screens/state_manager.hpp"
 #include "states_screens/options/user_screen.hpp"
 #if DEBUG_MENU_ITEM
@@ -74,6 +78,7 @@
 
 #ifdef ANDROID
 #include <SDL_system.h>
+#include <jni.h>
 #endif
 
 using namespace GUIEngine;
@@ -94,6 +99,10 @@ void MainMenuScreen::loadedFromFile()
     
     RibbonWidget* rw_top = getWidget<RibbonWidget>("menu_toprow");
     assert(rw_top != NULL);
+
+#ifndef ANDROID
+    getWidget<RibbonWidget>("menu_bottomrow")->removeChildNamed("checkUpdate");
+#endif
     
     if (track_manager->getTrack("overworld") == NULL ||
         track_manager->getTrack("introcutscene") == NULL ||
@@ -367,6 +376,34 @@ void MainMenuScreen::onUpdate(float delta)
 #endif
 }   // onUpdate
 
+#ifdef ANDROID
+void MainMenuScreen::openShortcut(const std::string& action)
+{
+    if (action == "audio")
+    {
+        OptionsScreenAudio::getInstance()->push();
+        return;
+    }
+    if (action == "input")
+    {
+        OptionsScreenInput::getInstance()->push();
+        return;
+    }
+
+    const bool top = action == "race" || action == "story" || action == "multi";
+    const char* selection = action == "race" ? "new" :
+        action == "story" ? "story" : action == "multi" ? "multiplayer" :
+        action == "scores" ? "highscores" : action == "editor" ? "gpEditor" :
+        action == "help" ? "help" : action == "general" ? "options" : NULL;
+    if (!selection) return;
+    RibbonWidget* ribbon = getWidget<RibbonWidget>(top ? "menu_toprow" : "menu_bottomrow");
+    if (!ribbon) return;
+    ribbon->select(selection, PLAYER_ID_GAME_MASTER);
+    if (ribbon->getSelectionIDString(PLAYER_ID_GAME_MASTER) == selection)
+        eventCallback(ribbon, top ? "menu_toprow" : "menu_bottomrow", PLAYER_ID_GAME_MASTER);
+}
+#endif
+
 // ----------------------------------------------------------------------------
 
 void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
@@ -532,6 +569,22 @@ void MainMenuScreen::eventCallback(Widget* widget, const std::string& name,
         
         CutSceneGeneral* scene = CutSceneGeneral::getInstance();
         scene->push();
+    }
+    else
+#endif
+#ifdef ANDROID
+    if (selection == "checkUpdate")
+    {
+        JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
+        if (!env || !activity) return;
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID method = cls ? env->GetMethodID(cls, "showUpdateCheck", "()V") : NULL;
+        if (method) env->CallVoidMethod(activity, method);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (cls) env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return;
     }
     else
 #endif

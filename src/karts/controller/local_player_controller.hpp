@@ -48,6 +48,12 @@ private:
     bool           m_sound_schedule;
     bool           m_has_started;
     bool           m_is_above_nitro_target;
+#ifdef ANDROID
+    bool           m_remote_auto_accel = false;
+    bool           m_remote_has_moved = false;
+    bool           m_remote_braking = false;
+    int            m_remote_stopped_ticks = 0;
+#endif
 
 #ifndef SERVER_ONLY
     std::unique_ptr<ParticleEmitter> m_sky_particles_emitter;
@@ -82,6 +88,9 @@ public:
                                        HandicapLevel h);
                 ~LocalPlayerController();
     void         update            (int ticks) OVERRIDE;
+#ifdef ANDROID
+    void         enableRemoteAutoAcceleration();
+#endif
     bool         action            (PlayerAction action, int value,
                                     bool dry_run=false) OVERRIDE;
             void initParticleEmitter();

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<grid title="SuperTuxKart">
+    <item id="race" title="单人比赛" subtitle="选择赛车，开始竞速" actionId="race" image="@drawable/home_race" />
+    <item id="story" title="故事模式" subtitle="探索并完成挑战" actionId="story" image="@drawable/home_story" showCaption="true" />
+    <item id="multi" title="本地多人" subtitle="与朋友一起比赛" actionId="multi" image="@drawable/home_multi" showCaption="true" />
+    <item id="scores" title="比赛成绩" actionId="scores" image="@drawable/home_scores" imageAsBackground="true" group="游戏内容" />
+    <item id="editor" title="赛事编辑" actionId="editor" image="@drawable/home_editor" imageAsBackground="true" group="游戏内容" />
+    <item id="help" title="游戏帮助" actionId="help" image="@drawable/home_help" imageAsBackground="true" group="游戏内容" />
+    <item id="general" title="通用设置" actionId="general" image="@drawable/home_general" imageAsBackground="true" group="偏好设置" />
+    <item id="audio" title="声音设置" actionId="audio" image="@drawable/home_audio" imageAsBackground="true" group="偏好设置" />
+    <item id="input" title="控制设置" actionId="input" image="@drawable/home_input" imageAsBackground="true" group="偏好设置" />
+</grid>

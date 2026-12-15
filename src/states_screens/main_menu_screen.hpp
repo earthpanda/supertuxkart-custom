@@ -42,6 +42,10 @@ private:
 public:
     virtual void onUpdate(float delta) OVERRIDE;
 
+#ifdef ANDROID
+    void openShortcut(const std::string& action);
+#endif
+
     /** \brief implement callback from parent class GUIEngine::Screen */
     virtual void loadedFromFile() OVERRIDE;
     

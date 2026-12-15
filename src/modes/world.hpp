@@ -185,6 +185,9 @@ protected:
     bool m_is_network_world;
 
     bool m_ended_early;
+#ifdef ANDROID
+    bool m_remote_tip_pending = true;
+#endif
 
     virtual void  onGo() OVERRIDE;
     /** Returns true if the race is over. Must be defined by all modes. */
@@ -206,6 +209,14 @@ protected:
     void updateAchievementModeCounters(bool start);
 
 public:
+#ifdef ANDROID
+    bool takeRemoteTipPending()
+    {
+        bool pending = m_remote_tip_pending;
+        m_remote_tip_pending = false;
+        return pending;
+    }
+#endif
                     World();
     virtual        ~World();
     // Static functions to access world:

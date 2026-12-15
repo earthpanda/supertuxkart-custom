@@ -3,9 +3,21 @@
 # (C) 2016-2017 Dawid Gan, under the GPLv3
 #
 # A script that creates the apk build
+set -e
 
 
 export DIRNAME=$(realpath "$(dirname "$0")")
+
+# Apply the Android remote input bridge to the downloaded SDL sources once.
+SDL_REMOTE_PATCH="$DIRNAME/sdl-remote-fire.txt"
+if patch -s -R --dry-run -d "$DIRNAME/../lib/sdl2" -p1 < "$SDL_REMOTE_PATCH" >/dev/null 2>&1; then
+    :
+elif patch -s --dry-run -d "$DIRNAME/../lib/sdl2" -p1 < "$SDL_REMOTE_PATCH" >/dev/null 2>&1; then
+    patch -s -d "$DIRNAME/../lib/sdl2" -p1 < "$SDL_REMOTE_PATCH"
+else
+    echo "SDL remote input patch does not match the downloaded SDL sources" >&2
+    exit 1
+fi
 
 export NDK_PATH_DEFAULT="$DIRNAME/android-ndk"
 export SDK_PATH_DEFAULT="$DIRNAME/android-sdk"
@@ -27,7 +39,7 @@ if [ -z "$STK_NDK_VERSION" ]; then
     export STK_NDK_VERSION="28.1.13356709"
 fi
 
-export APP_NAME_RELEASE="SuperTuxKart"
+export APP_NAME_RELEASE="SuperTuxKart 定制版"
 export PACKAGE_NAME_RELEASE="org.supertuxkart.stk"
 export PACKAGE_CLASS_NAME_RELEASE="org/supertuxkart/stk"
 export APP_DIR_NAME_RELEASE="supertuxkart"
@@ -43,7 +55,7 @@ export APP_ICON_BETA="$DIRNAME/icon-dbg.png"
 export APP_ICON_ADAPTIVE_BG_BETA="$DIRNAME/icon_adaptive_bg-dbg.png"
 export APP_ICON_ADAPTIVE_FG_BETA="$DIRNAME/icon_adaptive_fg-dbg.png"
 
-export APP_NAME_DEBUG="SuperTuxKart Debug"
+export APP_NAME_DEBUG="SuperTuxKart 定制版"
 export PACKAGE_NAME_DEBUG="org.supertuxkart.stk_dbg"
 export PACKAGE_CLASS_NAME_DEBUG="org/supertuxkart/stk_dbg"
 export APP_DIR_NAME_DEBUG="supertuxkart-dbg"
@@ -57,7 +69,7 @@ check_error()
 {
     if [ $? -gt 0 ]; then
         echo "Error ocurred."
-        exit
+        exit 1
     fi
 }
 
@@ -75,17 +87,17 @@ fi
 
 # Update variables for selected architecture
 if [ -z "$COMPILE_ARCH" ]; then
-    COMPILE_ARCH="all"
+    COMPILE_ARCH="arm"
 fi
 
 if [ "$COMPILE_ARCH" = "armv7" ]; then
     COMPILE_ARCH="armeabi-v7a"
 elif [ "$COMPILE_ARCH" = "aarch64" ]; then
     COMPILE_ARCH="arm64-v8a"
-elif [ "$COMPILE_ARCH" != "x86" ] && [ "$COMPILE_ARCH" != "x86_64" ] && \
+elif [ "$COMPILE_ARCH" != "arm" ] && [ "$COMPILE_ARCH" != "x86" ] && [ "$COMPILE_ARCH" != "x86_64" ] && \
      [ "$COMPILE_ARCH" != "all" ]; then
     echo "Unknown COMPILE_ARCH: $COMPILE_ARCH. Possible values are:" \
-         "all, armv7, aarch64, x86, x86_64"
+         "arm, all, armv7, aarch64, x86, x86_64"
     exit
 fi
 
@@ -157,7 +169,7 @@ if [ ! -d "$SDK_PATH" ]; then
 fi
 
 # Check if we have key for signing in release build
-if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ]; then
+if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ] || [ "$GRADLE_BUILD_TYPE" = "assembleDebug" ]; then
     if [ -z "$STK_KEYSTORE" ]; then
         echo "Error: STK_KEYSTORE variable is empty."
         exit
@@ -440,13 +452,13 @@ $MAGICK "$APP_ICON_ADAPTIVE_FG" -scale 324x324 "$DIRNAME/res/drawable-xxhdpi/ico
 $MAGICK "$APP_ICON_ADAPTIVE_FG" -scale 432x432 "$DIRNAME/res/drawable-xxxhdpi/icon_fg.png"
 
 export ANDROID_HOME="$SDK_PATH"
-./gradlew -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
+./gradlew --no-daemon -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
           -Pmin_sdk_version="$STK_MIN_ANDROID_SDK"       \
           -Pcompile_sdk_version="$STK_TARGET_ANDROID_SDK"\
           -Ptarget_sdk_version="$STK_TARGET_ANDROID_SDK" \
-          -Pstorepass="$STK_STOREPASS"                   \
-          -Pkeystore="$STK_KEYSTORE"                     \
-          -Palias="$STK_ALIAS"                           \
+          -Pstorepass=env                                 \
+          -Pkeystore=env                                  \
+          -Palias=env                                     \
           -Pndk_version="$STK_NDK_VERSION"               \
           -Pcompile_arch="$COMPILE_ARCH"                 \
           -Pcpu_core="$CPU_CORE"                         \
@@ -455,14 +467,14 @@ export ANDROID_HOME="$SDK_PATH"
           -Pversion_code="$PROJECT_CODE"                 \
           $GRADLE_BUILD_TYPE
 
-if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ]; then
-./gradlew -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
+if [ "$GRADLE_BUILD_TYPE" = "assembleRelease" ] && [ "${STK_SKIP_BUNDLE:-0}" != "1" ]; then
+./gradlew --no-daemon -Pcompile_sdk_version="$COMPILE_SDK_VERSION"   \
           -Pmin_sdk_version="$STK_MIN_ANDROID_SDK"       \
           -Pcompile_sdk_version="$STK_TARGET_ANDROID_SDK"\
           -Ptarget_sdk_version="$STK_TARGET_ANDROID_SDK" \
-          -Pstorepass="$STK_STOREPASS"                   \
-          -Pkeystore="$STK_KEYSTORE"                     \
-          -Palias="$STK_ALIAS"                           \
+          -Pstorepass=env                                 \
+          -Pkeystore=env                                  \
+          -Palias=env                                     \
           -Pndk_version="$STK_NDK_VERSION"               \
           -Pcompile_arch="$COMPILE_ARCH"                 \
           -Pcpu_core="$CPU_CORE"                         \

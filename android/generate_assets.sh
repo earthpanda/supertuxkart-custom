@@ -678,6 +678,13 @@ if [ $ONLY_ASSETS -eq 0 ]; then
     cp -a ../data/* "$OUTPUT_PATH/data"
 fi
 
+# Supply a required texture when an older asset archive does not contain it.
+if [ ! -f "$OUTPUT_PATH/data/textures/stk_noise_simplex.png" ]; then
+    mkdir -p "$OUTPUT_PATH/data/textures"
+    cp "extra-assets/textures/stk_noise_simplex.png" "$OUTPUT_PATH/data/textures/"
+    cp "extra-assets/textures/stk_noise_simplex.LICENSE.txt" "$OUTPUT_PATH/data/textures/"
+fi
+
 
 # Remove unused files
 for BLACKLIST_FILE in $BLACKLIST_FILES; do

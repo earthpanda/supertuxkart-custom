@@ -348,6 +348,9 @@ void World::initTeamArrows(AbstractKart* k)
  */
 void World::reset(bool restart)
 {
+#ifdef ANDROID
+    m_remote_tip_pending = true;
+#endif
     RewindManager::get()->reset();
 
     // If m_saved_race_gui is set, it means that the restart was done

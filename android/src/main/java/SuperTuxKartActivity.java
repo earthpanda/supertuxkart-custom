@@ -3,6 +3,7 @@ package org.supertuxkart.stk_dbg;
 import org.supertuxkart.stk_dbg.STKEditText;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDL;
+import org.libsdl.app.SDLControllerManager;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -33,6 +34,7 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.inputmethod.InputMethodManager;
 import android.view.KeyEvent;
+import android.view.InputDevice;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
@@ -49,10 +51,13 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.util.DisplayMetrics;
+import java.util.HashMap;
 
 import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Set;
+import com.example.appupdater.GameUpdateController;
 
 import org.minidns.hla.DnssecResolverApi;
 import org.minidns.hla.ResolverResult;
@@ -73,6 +78,177 @@ public class SuperTuxKartActivity extends SDLActivity
     private float m_right_padding;
     private AtomicInteger m_keyboard_height;
     private AtomicInteger m_moved_height;
+    private final AtomicReference<String> m_pending_shortcut = new AtomicReference<>();
+    private static final int REMOTE_FIRE_KEY = -17001;
+    private static final int REMOTE_ACCEL_KEY = -17002;
+    private static final int REMOTE_MENU = 0;
+    private static final int REMOTE_JOYSTICK_FIRE = 1;
+    private static final int REMOTE_KEYBOARD_FIRE = 2;
+    private static final int REMOTE_ACCEL = 3;
+    private final HashMap<Long, Integer> m_remote_keys = new HashMap<>();
+    private volatile boolean m_last_input_remote;
+    private GameUpdateController m_updates;
+
+    private native static boolean isRaceInputActive();
+    private native static boolean isGameReady();
+
+    private boolean gameIsStarting()
+    {
+        if (mSDLThread == null || !mSDLThread.isAlive()) return false;
+        try { return !isGameReady(); }
+        catch (UnsatisfiedLinkError ignored) { return true; }
+    }
+
+    @Override
+    public void onBackPressed()
+    {
+        if (gameIsStarting())
+        {
+            moveTaskToBack(true);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    public void finish()
+    {
+        if (gameIsStarting())
+        {
+            moveTaskToBack(true);
+            return;
+        }
+        super.finish();
+    }
+
+    private void acceptShortcut(Intent intent)
+    {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()))
+            return;
+        String action = intent.getStringExtra("com.gentv.tv.home.ACTION_ID");
+        if (action == null)
+            return;
+        switch (action)
+        {
+            case "race": case "story": case "multi": case "scores":
+            case "editor": case "help": case "general": case "audio": case "input":
+                m_pending_shortcut.set(action);
+                break;
+            default:
+                break;
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent)
+    {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        acceptShortcut(intent);
+    }
+
+    // Called from the game thread after its UI is ready.
+    public String takeHomeShortcut()
+    {
+        return m_pending_shortcut.getAndSet(null);
+    }
+
+    private static boolean isTelevisionRemote(InputDevice device)
+    {
+        if (device == null || device.getId() < 0 ||
+            device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC ||
+            (device.getSources() & InputDevice.SOURCE_DPAD) != InputDevice.SOURCE_DPAD ||
+            (device.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null ||
+            device.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null)
+            return false;
+        boolean[] buttons = device.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y);
+        for (boolean button : buttons) if (button) return false;
+        return true;
+    }
+
+    public boolean isRemoteInputActive() { return m_last_input_remote; }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event)
+    {
+        if (event.getAction() == MotionEvent.ACTION_DOWN) m_last_input_remote = false;
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event)
+    {
+        int key = event.getKeyCode();
+        InputDevice device = event.getDevice();
+        boolean remote = isTelevisionRemote(device);
+        if (event.getAction() == KeyEvent.ACTION_DOWN && device != null && device.getId() >= 0)
+            m_last_input_remote = remote;
+        if (remote && key == KeyEvent.KEYCODE_DPAD_UP &&
+            (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP))
+        {
+            long heldKey = (((long) device.getId()) << 32) | (key & 0xffffffffL);
+            Integer route = m_remote_keys.get(heldKey);
+            if (event.getAction() == KeyEvent.ACTION_DOWN && route == null)
+            {
+                boolean racing = false;
+                try { racing = isRaceInputActive(); }
+                catch (UnsatisfiedLinkError ignored) { }
+                if (racing && SDLControllerManager.onNativePadDown(device.getId(),
+                    REMOTE_ACCEL_KEY, 0, 0) == 0)
+                {
+                    m_remote_keys.put(heldKey, REMOTE_ACCEL);
+                    return true;
+                }
+            }
+            if (route != null && route == REMOTE_ACCEL)
+            {
+                if (event.getAction() == KeyEvent.ACTION_UP) m_remote_keys.remove(heldKey);
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
+        if ((key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER) ||
+            !remote ||
+            (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP))
+            return super.dispatchKeyEvent(event);
+
+        long heldKey = (((long) device.getId()) << 32) | (key & 0xffffffffL);
+        Integer route = m_remote_keys.get(heldKey);
+        if (event.getAction() == KeyEvent.ACTION_DOWN && route == null)
+        {
+            boolean racing = false;
+            try
+            {
+                racing = isRaceInputActive();
+            }
+            catch (UnsatisfiedLinkError ignored) { }
+            route = REMOTE_MENU;
+            if (racing)
+            {
+                int result = SDLControllerManager.onNativePadDown(device.getId(),
+                    REMOTE_FIRE_KEY, 0, 0);
+                route = result == 0 ? REMOTE_JOYSTICK_FIRE : REMOTE_KEYBOARD_FIRE;
+            }
+            m_remote_keys.put(heldKey, route);
+            if (route == REMOTE_JOYSTICK_FIRE) return true;
+        }
+        if (route == null) return super.dispatchKeyEvent(event);
+        if (event.getAction() == KeyEvent.ACTION_UP) m_remote_keys.remove(heldKey);
+        if (route == REMOTE_JOYSTICK_FIRE)
+        {
+            if (event.getAction() == KeyEvent.ACTION_UP)
+                SDLControllerManager.onNativePadUp(device.getId(), REMOTE_FIRE_KEY, 0);
+            return true;
+        }
+        int mapped = route == REMOTE_KEYBOARD_FIRE ? KeyEvent.KEYCODE_SPACE : KeyEvent.KEYCODE_DPAD_CENTER;
+        int deviceId = route == REMOTE_KEYBOARD_FIRE ? -1 : event.getDeviceId();
+        KeyEvent mappedEvent = new KeyEvent(event.getDownTime(), event.getEventTime(),
+            event.getAction(), mapped, event.getRepeatCount(), event.getMetaState(),
+            deviceId, event.getScanCode(), event.getFlags(), event.getSource());
+        return super.dispatchKeyEvent(mappedEvent);
+    }
     // ------------------------------------------------------------------------
     public native static void debugMsg(String msg);
     // ------------------------------------------------------------------------
@@ -190,7 +366,9 @@ public class SuperTuxKartActivity extends SDLActivity
     @Override
     public void onCreate(Bundle instance)
     {
+        acceptShortcut(getIntent());
         super.onCreate(instance);
+        m_updates = new GameUpdateController(this);
         m_keyboard_height = new AtomicInteger();
         m_moved_height = new AtomicInteger();
         m_progress_dialog = null;
@@ -278,6 +456,26 @@ public class SuperTuxKartActivity extends SDLActivity
         super.onStart();
         m_keyboard_height.set(0);
         m_moved_height.set(0);
+        m_updates.onStart();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    public void onStop()
+    {
+        m_updates.onStop();
+        super.onStop();
+    }
+    // ------------------------------------------------------------------------
+    @Override
+    protected void onDestroy()
+    {
+        if (m_updates != null) m_updates.onDestroy();
+        super.onDestroy();
+    }
+    // ------------------------------------------------------------------------
+    public void showUpdateCheck()
+    {
+        runOnUiThread(() -> m_updates.checkManually());
     }
     // ------------------------------------------------------------------------
     @Override
